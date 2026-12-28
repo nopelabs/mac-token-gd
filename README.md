@@ -6,6 +6,10 @@ O programa se chama SafeSign, é da A.E.T. Europe e é distribuído pela G+D. Es
 
 Projeto independente, sem vínculo com a G+D, a A.E.T. Europe ou as certificadoras.
 
+![Instalação no Terminal, do download ao diagnóstico do token](instalacao.gif)
+
+*Gravação com o download acelerado.*
+
 ## Instalar
 
 Requer macOS 12.6 ou mais recente e uma conta de administrador. Se você usa o Mac com uma conta comum, instale pela de administrador e depois rode o instalador de novo na sua.
