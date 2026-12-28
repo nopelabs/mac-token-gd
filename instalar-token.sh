@@ -12,7 +12,6 @@
 set -u
 
 SITE="https://safesign.gdamericadosul.com.br"
-PAGINA="${TOKEN_GD_PAGINA:-$SITE/Mac}"
 # Usado quando a página da G+D não responde.
 ARQUIVO_CONHECIDO="content/SafeSign IC Standard MacOS macos 4.8.0.0-AET.000.zip"
 
@@ -26,6 +25,8 @@ DESTINO="/Applications"
 APP="$DESTINO/tokenadmin.app"
 CACHE="$HOME/Library/Caches/mac-token-gd"
 AJUSTES="$HOME/Library/Application Support/safesign"
+ALTERNATIVA="Se preferir, baixe pelo navegador em $SITE/Mac, digite
+./instalar-token.sh --arquivo e arraste o arquivo baixado para o Terminal."
 
 ACAO="instalar"
 ARQUIVO=""
@@ -69,13 +70,12 @@ Opções de instalar
 FIM
 }
 
-# Pelo /dev/tty, para funcionar também com "curl ... | bash".
 tem_terminal() { ( : < /dev/tty ) 2>/dev/null; }
 
 perguntar() {
     local resposta=""
     printf '  %s ' "$1" > /dev/tty
-    IFS= read -r resposta < /dev/tty || true
+    IFS= read -r resposta < /dev/tty || return 1
     printf '%s' "$resposta" | tr '[:upper:]' '[:lower:]'
 }
 
@@ -84,18 +84,30 @@ perguntar() {
 
 limpar() {
     [ -n "$PID_CURL" ] && kill "$PID_CURL" 2>/dev/null
+    [ -n "$MONTADO" ] && hdiutil detach "$MONTADO" -quiet -force 2>/dev/null
     # Instalação interrompida no meio da troca: volta a versão que estava lá.
     if [ -n "$ANTERIOR" ] && [ -d "$ANTERIOR" ] && [ ! -d "$APP" ]; then
-        como_admin mv "$ANTERIOR" "$APP"
+        if ! como_admin mv "$ANTERIOR" "$APP"; then
+            aviso "A versão anterior ficou guardada em $ANTERIOR"
+            return
+        fi
     fi
-    [ -n "$MONTADO" ] && hdiutil detach "$MONTADO" -quiet -force 2>/dev/null
-    [ -n "$TMP" ] && como_admin rm -rf "$TMP"
+    [ -n "$TMP" ] && rm -rf "$TMP"
 }
 trap limpar EXIT
 trap 'exit 130' INT TERM
 
+# Um administrador grava em /Applications sem senha. O sudo é a segunda tentativa, para
+# quando a cópia que está lá pertence a outro usuário.
 como_admin() {
-    if [ -w "$DESTINO" ]; then "$@"; else sudo "$@"; fi
+    "$@" 2>/dev/null && return
+    echo "  O macOS precisa da sua senha para alterar $APP."
+    sudo "$@"
+}
+
+exigir_administrador() {
+    [ -w "$DESTINO" ] || erro "é preciso rodar numa conta de administrador do Mac.
+Para instalar, rode depois também na sua conta, para ativar."
 }
 
 
@@ -109,18 +121,24 @@ id_do_app() {
     plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null
 }
 
+mais_nova() {
+    [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$1" ]
+}
+
 assinatura_valida() {
     codesign --verify --deep --strict \
         -R="anchor apple generic and certificate leaf[subject.OU] = \"$EQUIPE_AET\"" \
         "$1" 2>/dev/null
 }
 
+# Pergunta à Apple pelo codesign, porque o spctl também rejeita apps verificados quando o
+# Mac está ajustado para aceitar só a App Store.
 notarizado() {
-    spctl --assess --type execute -vv "$1" 2>&1 | grep -q "Notarized Developer ID"
+    codesign --verify --check-notarization -R="notarized" "$1" 2>/dev/null
 }
 
 extensao_registrada() {
-    pluginkit -m -p com.apple.ctk-tokens 2>/dev/null | grep -q "$ID_EXTENSAO"
+    pluginkit -m -p com.apple.ctk-tokens 2>/dev/null | grep -qF "$ID_EXTENSAO"
 }
 
 usb_conectado() {
@@ -133,13 +151,13 @@ leitor_reconhecido() {
         grep -Eiq 'giesecke|star ?sign|g\+d|g&d'
 }
 
-certificado_visivel() {
-    security list-smartcards 2>/dev/null | grep -q "$ID_EXTENSAO"
+token_visivel() {
+    security list-smartcards 2>/dev/null | grep -qF "$ID_EXTENSAO"
 }
 
 ativado() { extensao_registrada && [ -s "$AJUSTES/registry" ]; }
 
-safesign_aberto() { pgrep -x tokenadmin >/dev/null; }
+safesign_aberto() { pgrep -u "$UID" -x tokenadmin >/dev/null; }
 
 macos_compativel() {
     local maior menor
@@ -153,18 +171,15 @@ macos_compativel() {
 # A página lista um pacote por faixa de macOS. Interessa o de "12.6 ou mais recentes".
 endereco_do_pacote() {
     local caminho
-    caminho=$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 30 "$PAGINA" 2>/dev/null |
+    caminho=$(curl -fsSL --proto "=https" --retry 3 --connect-timeout 10 --max-time 30 "$SITE/Mac" 2>/dev/null |
         awk '/12\.6 ou [Mm]ais/ {achou=1} achou && /href="/ {print; exit}' |
         sed -E 's/.*href="([^"]+)".*/\1/')
-    case "$caminho" in
-        content/*.zip) ;;
-        *) caminho="$ARQUIVO_CONHECIDO" ;;
-    esac
-    printf '%s/%s' "${PAGINA%/*}" "${caminho// /%20}"
+    [[ "$caminho" =~ ^content/[A-Za-z0-9\ ._-]+\.zip$ ]] || caminho="$ARQUIVO_CONHECIDO"
+    printf '%s/%s' "$SITE" "${caminho// /%20}"
 }
 
 tamanho_remoto() {
-    curl -fsSIL --retry 3 --connect-timeout 10 --max-time 30 "$1" 2>/dev/null |
+    curl -fsSIL --proto "=https" --retry 3 --connect-timeout 10 --max-time 30 "$1" 2>/dev/null |
         tr -d '\r' | awk 'tolower($1) == "content-length:" {t=$2} END {print t}'
 }
 
@@ -178,19 +193,20 @@ mostrar_progresso() {
 # O servidor da G+D costuma travar ou derrubar a conexão a cada poucos MB.
 # Conexão parada é abandonada, e a seguinte continua de onde ela parou.
 baixar() {
-    local url=$1 destino=$2 total antes agora sem_avanco=0
+    local url=$1 destino=$2 total antes agora resultado sem_avanco=0
     local parcial="$destino.parcial"
 
     total=$(tamanho_remoto "$url")
     case "$total" in
-        ''|*[!0-9]*|0) erro "o site da G+D não respondeu. Tente de novo daqui a pouco." ;;
+        ''|*[!0-9]*|0) erro "o site da G+D não respondeu. Tente de novo daqui a pouco.
+$ALTERNATIVA" ;;
     esac
     [ "$(tamanho_local "$parcial")" -gt "$total" ] && rm -f "$parcial"
 
     agora=$(tamanho_local "$parcial")
     while [ "$agora" -lt "$total" ]; do
         antes=$agora
-        curl -fsL --http1.1 -C - --connect-timeout 10 \
+        curl -fsL --proto "=https" --http1.1 -C - --connect-timeout 10 \
             --speed-limit 20000 --speed-time 6 -o "$parcial" "$url" &
         PID_CURL=$!
         while kill -0 "$PID_CURL" 2>/dev/null; do
@@ -198,7 +214,9 @@ baixar() {
             sleep 1
         done
         wait "$PID_CURL" 2>/dev/null
+        resultado=$?
         PID_CURL=""
+        [ "$resultado" -eq 23 ] && erro "não consegui gravar o arquivo. Veja se há espaço no disco."
 
         agora=$(tamanho_local "$parcial")
         if [ "$agora" -gt "$antes" ]; then
@@ -206,14 +224,14 @@ baixar() {
         else
             sem_avanco=$((sem_avanco + 1))
             [ "$sem_avanco" -ge 15 ] && erro "o download parou de avançar.
-Rode de novo para continuar de onde parou, ou baixe pelo navegador em
-$SITE/Mac e use: ./instalar-token.sh --arquivo ~/Downloads/<arquivo>.zip"
+Rode de novo para continuar de onde parou.
+$ALTERNATIVA"
             sleep 2
         fi
     done
     mostrar_progresso "$agora" "$total"
     [ -t 1 ] && printf '\r\033[K'
-    mv "$parcial" "$destino"
+    mv "$parcial" "$destino" || erro "não consegui gravar em $CACHE."
 }
 
 
@@ -238,7 +256,7 @@ extrair_licenca() {
 }
 
 pedir_aceite() {
-    local licenca="$TMP/licenca.txt"
+    local licenca="$TMP/licenca.txt" resposta
     [ "$ACEITO" -eq 1 ] && { ok "Licença aceita pela opção --aceito-licenca"; return; }
     tem_terminal || erro "sem terminal para mostrar a licença. Use --aceito-licenca se já a leu e aceita."
     extrair_licenca "$1" "$licenca" ||
@@ -246,7 +264,8 @@ pedir_aceite() {
 
     echo "  O SafeSign é da A.E.T. Europe e tem licença própria."
     while :; do
-        case "$(perguntar "Aceita a licença? [s] sim  [n] não  [l] ler:")" in
+        resposta=$(perguntar "Aceita a licença? [s] sim  [n] não  [l] ler:") || exit 1
+        case "$resposta" in
             s|sim) return ;;
             n|nao|não) echo "  Nada foi instalado."; exit 0 ;;
             l|ler) less "$licenca" < /dev/tty > /dev/tty ;;
@@ -255,12 +274,25 @@ pedir_aceite() {
 }
 
 montar() {
-    mkdir "$TMP/imagem"
+    MONTADO="$TMP/imagem"
+    mkdir "$MONTADO"
     # Só chega aqui depois do aceite; o "Y" responde à mesma pergunta feita pelo hdiutil.
     printf 'Y\n' | PAGER="cat" hdiutil attach -nobrowse -readonly -noautoopen \
-        -mountpoint "$TMP/imagem" "$1" >/dev/null 2>&1 ||
+        -mountpoint "$MONTADO" "$1" >/dev/null 2>&1 ||
         erro "não consegui abrir a imagem de disco."
-    MONTADO="$TMP/imagem"
+}
+
+# Recebe um app já conferido, dentro da pasta temporária.
+trocar_app() {
+    if [ -d "$APP" ]; then
+        ANTERIOR="$TMP/anterior.app"
+        como_admin mv "$APP" "$ANTERIOR" || erro "não consegui substituir a versão anterior."
+    fi
+    mv "$1" "$APP" || erro "não consegui gravar em $DESTINO."
+    if [ -n "$ANTERIOR" ]; then
+        como_admin rm -rf "$ANTERIOR" || aviso "Não consegui apagar a versão anterior, em $ANTERIOR"
+        ANTERIOR=""
+    fi
 }
 
 
@@ -288,9 +320,13 @@ Para sistemas anteriores, veja $SITE/Mac"
         [ "$(id_do_app "$APP")" = "$ID_APP" ] || erro "$APP existe, mas não é o SafeSign."
         atual=$(versao_do_app "$APP")
         ok "SafeSign $atual já instalado"
+        # Conta comum: o administrador já instalou e falta só ativar nesta conta.
+        [ -w "$DESTINO" ] || [ "$REINSTALAR" -eq 1 ] || { ativar; return; }
     fi
+    exigir_administrador
 
-    TMP=$(mktemp -d "${TMPDIR:-/tmp}/token-gd.XXXXXX") || erro "não consegui criar a pasta temporária."
+    # No mesmo volume de /Applications, para a troca do app ser instantânea.
+    TMP=$(mktemp -d /private/tmp/token-gd.XXXXXX) || erro "não consegui criar a pasta temporária."
 
     etapa "Pacote"
     if [ -n "$ARQUIVO" ]; then
@@ -298,7 +334,7 @@ Para sistemas anteriores, veja $SITE/Mac"
         pacote=$ARQUIVO
     else
         url=$(endereco_do_pacote)
-        mkdir -p "$CACHE"
+        mkdir -p "$CACHE" || erro "não consegui criar $CACHE."
         pacote="$CACHE/$(basename "${url//%20/-}")"
         if [ ! -f "$pacote" ]; then
             echo "  Baixando do site da G+D. O servidor é lento: conte uns 10 minutos."
@@ -310,7 +346,7 @@ Para sistemas anteriores, veja $SITE/Mac"
         erro "o pacote está corrompido. Baixe de novo."
     }
     unzip -oq "$pacote" -d "$TMP/pacote" || erro "não consegui descompactar o pacote."
-    imagem=$(find "$TMP/pacote" -name '*.dmg' ! -name '._*' | head -1)
+    imagem=$(find "$TMP/pacote" -type f -name '*.dmg' ! -name '._*' | head -1)
     [ -n "$imagem" ] || erro "o pacote não contém uma imagem de disco."
     ok "$(basename "$imagem")"
 
@@ -328,18 +364,14 @@ Para sistemas anteriores, veja $SITE/Mac"
     versao=$(versao_do_app "$novo")
 
     etapa "Instalação"
-    if [ "$atual" = "$versao" ] && [ "$REINSTALAR" -eq 0 ] && assinatura_valida "$APP"; then
-        ok "A versão $versao já é a do pacote"
+    if [ "$REINSTALAR" -eq 0 ] && assinatura_valida "$APP" && ! mais_nova "$versao" "$atual"; then
+        ok "A versão $atual já está em dia"
+        versao=$atual
     else
         fechar_safesign
-        [ -w "$DESTINO" ] || echo "  O macOS vai pedir a sua senha para gravar em $DESTINO."
-        ditto "$novo" "$TMP/tokenadmin.app" || erro "não consegui copiar o SafeSign."
-        if [ -d "$APP" ]; then
-            ANTERIOR="$TMP/anterior.app"
-            como_admin mv "$APP" "$ANTERIOR" || erro "não consegui substituir a versão anterior."
-        fi
-        como_admin mv "$TMP/tokenadmin.app" "$APP" || erro "não consegui gravar em $DESTINO."
-        assinatura_valida "$APP" || erro "a cópia instalada não passou na conferência. Rode com --reinstalar."
+        ditto "$novo" "$TMP/tokenadmin.app" || erro "não consegui copiar o SafeSign. Veja se há espaço no disco."
+        assinatura_valida "$TMP/tokenadmin.app" || erro "a cópia do SafeSign saiu com defeito. Tente de novo."
+        trocar_app "$TMP/tokenadmin.app"
         ok "SafeSign $versao em $APP"
     fi
     hdiutil detach "$MONTADO" -quiet 2>/dev/null && MONTADO=""
@@ -356,7 +388,7 @@ Para sistemas anteriores, veja $SITE/Mac"
 ativar() {
     etapa "Ativação"
     if ! ativado; then
-        open -g "$APP"
+        open -g "$APP" || erro "o macOS não abriu o SafeSign."
         for _ in $(seq 1 20); do ativado && break; sleep 1; done
         fechar_safesign
     fi
@@ -373,8 +405,8 @@ ativar() {
         return
     fi
     echo "  Esperando o macOS reconhecer o token..."
-    for _ in $(seq 1 20); do certificado_visivel && break; sleep 1; done
-    diagnosticar || true
+    for _ in $(seq 1 20); do token_visivel && break; sleep 1; done
+    diagnosticar
 }
 
 diagnosticar() {
@@ -414,8 +446,8 @@ diagnosticar() {
         problemas=1
     fi
 
-    if certificado_visivel; then
-        ok "Token disponível para Safari, Chrome e Firefox"
+    if token_visivel; then
+        ok "Token disponível para os navegadores"
     else
         falta "O token não chegou aos aplicativos. Tire e coloque de novo; se não bastar, reinicie o Mac.
     Um token sem certificado gravado também para aqui"
@@ -430,6 +462,7 @@ desinstalar() {
     etapa "Desinstalação"
     [ -d "$APP" ] || { ok "O SafeSign não está instalado"; return; }
     [ "$(id_do_app "$APP")" = "$ID_APP" ] || erro "$APP não é o SafeSign. Nada foi removido."
+    exigir_administrador
     tem_terminal || erro "a desinstalação precisa de um terminal para confirmar."
     case "$(perguntar "Remover o SafeSign $(versao_do_app "$APP")? [s/n]")" in
         s|sim) ;;
@@ -437,7 +470,7 @@ desinstalar() {
     esac
     fechar_safesign
     como_admin rm -rf "$APP" || erro "não consegui remover $APP."
-    rm -rf "$CACHE" "$AJUSTES"
+    rm -rf "$CACHE" "$AJUSTES" || aviso "Não consegui apagar $AJUSTES"
     ok "SafeSign removido. O certificado continua no token"
 }
 
