@@ -10,10 +10,13 @@ Projeto independente, sem vínculo com a G+D, a A.E.T. Europe ou as certificador
 
 Requer macOS 12.6 ou mais recente, com processador Intel ou Apple.
 
+No Terminal:
+
 ```sh
-git clone https://github.com/nopelabs/mac-token-gd.git
-cd mac-token-gd
-./instalar.sh
+cd ~/Downloads
+curl -fsSLO https://raw.githubusercontent.com/nopelabs/mac-token-gd/main/instalar-token.sh
+chmod +x instalar-token.sh
+./instalar-token.sh
 ```
 
 O download leva uns 10 minutos, porque o servidor da G+D é lento e derruba conexões. O instalador retoma de onde parou, inclusive se for interrompido e rodado de novo.
@@ -21,7 +24,7 @@ O download leva uns 10 minutos, porque o servidor da G+D é lento e derruba cone
 Se preferir baixar pelo navegador:
 
 ```sh
-./instalar.sh --arquivo ~/Downloads/<arquivo>.zip
+./instalar-token.sh --arquivo ~/Downloads/<arquivo>.zip
 ```
 
 ## Usar
@@ -35,7 +38,7 @@ Conecte o token e abra o site no Safari, Chrome ou Firefox. O macOS pede o PIN d
 ## Quando não funciona
 
 ```sh
-./instalar.sh diagnostico
+./instalar-token.sh diagnostico
 ```
 
 Confere o programa, a extensão do macOS, a porta USB, o leitor e o token, nessa ordem, e diz o que fazer no ponto que falhar. Não mostra dados do certificado.
@@ -47,7 +50,7 @@ Mantenha o `tokenadmin` em `/Applications`. Em outra pasta, ele falha com `Unabl
 ## Desinstalar
 
 ```sh
-./instalar.sh desinstalar
+./instalar-token.sh desinstalar
 ```
 
 O certificado continua no token.

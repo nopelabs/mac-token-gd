@@ -3,10 +3,10 @@
 # Instala no Mac o SafeSign, programa que faz funcionar o token G&D (StarSign)
 # usado em certificados digitais A3. Baixa direto da G+D e confere a assinatura.
 #
-#   ./instalar.sh               instala ou atualiza
-#   ./instalar.sh diagnostico   confere cada etapa, sem alterar nada
-#   ./instalar.sh desinstalar   remove o SafeSign
-#   ./instalar.sh ajuda         mostra as opções
+#   ./instalar-token.sh               instala ou atualiza
+#   ./instalar-token.sh diagnostico   confere cada etapa, sem alterar nada
+#   ./instalar-token.sh desinstalar   remove o SafeSign
+#   ./instalar-token.sh ajuda         mostra as opções
 
 # Sem pipefail: "grep -q" fecha o pipe cedo e faria uma busca bem-sucedida parecer falha.
 set -u
@@ -54,7 +54,7 @@ erro()  { printf '\n%sErro:%s %s\n' "$VERMELHO" "$Z" "$*" >&2; exit 1; }
 
 ajuda() {
     cat <<'FIM'
-Uso: ./instalar.sh [ação] [opções]
+Uso: ./instalar-token.sh [ação] [opções]
 
 Ações
   instalar        instala ou atualiza o SafeSign (padrão)
@@ -207,7 +207,7 @@ baixar() {
             sem_avanco=$((sem_avanco + 1))
             [ "$sem_avanco" -ge 15 ] && erro "o download parou de avançar.
 Rode de novo para continuar de onde parou, ou baixe pelo navegador em
-$SITE/Mac e use: ./instalar.sh --arquivo ~/Downloads/<arquivo>.zip"
+$SITE/Mac e use: ./instalar-token.sh --arquivo ~/Downloads/<arquivo>.zip"
             sleep 2
         fi
     done
@@ -363,13 +363,13 @@ ativar() {
     if extensao_registrada; then
         ok "Extensão registrada no macOS"
     else
-        aviso "O macOS ainda não registrou a extensão. Reinicie o Mac e rode ./instalar.sh diagnostico"
+        aviso "O macOS ainda não registrou a extensão. Reinicie o Mac e rode ./instalar-token.sh diagnostico"
         return
     fi
 
     tem_terminal || return 0
     if [ "$(perguntar "Conecte o token e tecle Enter, ou digite p para pular:")" = "p" ]; then
-        aviso "Quando tiver o token, conecte-o e rode ./instalar.sh diagnostico"
+        aviso "Quando tiver o token, conecte-o e rode ./instalar-token.sh diagnostico"
         return
     fi
     echo "  Esperando o macOS reconhecer o token..."
@@ -384,13 +384,13 @@ diagnosticar() {
     ok "macOS $(sw_vers -productVersion), $(uname -m)"
 
     if [ ! -d "$APP" ]; then
-        falta "SafeSign não instalado. Rode ./instalar.sh"
+        falta "SafeSign não instalado. Rode ./instalar-token.sh"
         return 1
     fi
     if assinatura_valida "$APP"; then
         ok "SafeSign $(versao_do_app "$APP"), assinatura válida"
     else
-        falta "SafeSign alterado ou incompleto. Rode ./instalar.sh --reinstalar"
+        falta "SafeSign alterado ou incompleto. Rode ./instalar-token.sh --reinstalar"
         problemas=1
     fi
 
@@ -453,7 +453,7 @@ principal() {
             --arquivo) [ $# -ge 2 ] || erro "faltou o caminho depois de --arquivo."; ARQUIVO=$2; shift ;;
             --aceito-licenca) ACEITO=1 ;;
             --reinstalar) REINSTALAR=1 ;;
-            *) erro "opção desconhecida: $1. Veja ./instalar.sh ajuda" ;;
+            *) erro "opção desconhecida: $1. Veja ./instalar-token.sh ajuda" ;;
         esac
         shift
     done
