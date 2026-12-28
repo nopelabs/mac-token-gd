@@ -65,7 +65,7 @@ A licença do SafeSign aparece antes da instalação, em português.
 
 | macOS | Mac | SafeSign | Situação |
 | --- | --- | --- | --- |
-| 27.3.1 | Apple | 4.8.0 | Instala, abre e registra a extensão. Falta testar com o token conectado. |
+| 27.3.1 | Apple | 4.8.0 | Funciona: login no gov.br e gerenciador do token. |
 
 ## Licença
 
